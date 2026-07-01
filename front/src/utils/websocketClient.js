@@ -79,6 +79,12 @@ class WebSocketClient {
           store.dispatch(setLoading(false))
           break
 
+        case 'SET_PLAYER_SUCCESS':
+          if (data.payload?.player) {
+            store.dispatch(setPlayerInfo(data.payload.player))
+          }
+          break
+
         case 'CREATE_ROOM_SUCCESS':
           const newRoom = data.payload?.room
           if (newRoom) {

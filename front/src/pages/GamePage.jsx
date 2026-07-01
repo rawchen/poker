@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { useSelector, useDispatch } from 'react-redux'
+import { useSelector } from 'react-redux'
 import { useParams } from 'react-router-dom'
 import { PokerTable } from '@/components/game/PokerTable'
 import { PlayerSeat } from '@/components/game/PlayerSeat'
@@ -11,19 +11,28 @@ import { useWebSocket } from '@/utils/useWebSocket'
 
 export function GamePage() {
   const { roomId } = useParams()
-  const dispatch = useDispatch()
   const game = useSelector(state => state.game)
   const player = useSelector(state => state.player)
   const room = useSelector(state => state.room.currentRoom)
 
-  const { sendMessage, sitDown, sendGameAction, connected } = useWebSocket()
+  const { sendMessage, sitDown, sendGameAction } = useWebSocket()
+
+  // 进入游戏页面时，发送玩家信息给后端关联
+  useEffect(() => {
+    if (player.id && player.nickname) {
+      sendMessage({
+        type: 'SET_PLAYER',
+        payload: {
+          id: player.id,
+          nickname: player.nickname,
+          chips: player.chips
+        }
+      })
+    }
+  }, [player.id])
 
   // 点击空座位就座
   const handleSitDown = (position) => {
-    if (!player.id) {
-      console.warn('请先设置玩家信息')
-      return
-    }
     console.log('尝试就座:', roomId, position, 'playerId:', player.id)
     sitDown(roomId, position)
   }

@@ -47,6 +47,9 @@ public class PokerWebSocketHandler implements WebSocketHandler {
 
         try {
             switch (type) {
+                case "SET_PLAYER":
+                    handleSetPlayer(session, data, response);
+                    break;
                 case "JOIN_ROOM":
                     handleJoinRoom(session, data, response);
                     break;
@@ -102,6 +105,37 @@ public class PokerWebSocketHandler implements WebSocketHandler {
     @Override
     public boolean supportsPartialMessages() {
         return false;
+    }
+
+    /**
+     * 设置/更新玩家信息
+     */
+    private void handleSetPlayer(WebSocketSession session, Map<String, Object> data, Map<String, Object> response) {
+        Map<?, ?> payload = (Map<?, ?>) data.get("payload");
+
+        Player player = gameService.getPlayerBySession(session.getId());
+        if (player == null) {
+            player = new Player();
+            player.setId(payload.get("id") != null ? (String) payload.get("id") : "player_" + System.currentTimeMillis());
+            player.setSessionId(session.getId());
+            player.setSeatPosition(-1);
+        }
+
+        if (payload.get("nickname") != null) {
+            player.setNickname((String) payload.get("nickname"));
+        }
+        if (payload.get("chips") != null) {
+            player.setChips(getIntValue(payload, "chips", 10000));
+        }
+
+        gameService.addPlayer(session, player);
+
+        response.put("type", "SET_PLAYER_SUCCESS");
+        Map<String, Object> successPayload = new HashMap<>();
+        successPayload.put("player", player);
+        response.put("payload", successPayload);
+
+        log.info("设置玩家信息: {} ({})", player.getNickname(), player.getId());
     }
 
     /**
