@@ -1,0 +1,89 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #7C3AED #0F0F23;
+  }
+}
+
+@layer components {
+  .neon-text {
+    text-shadow: 0 0 7px #7C3AED, 0 0 10px #7C3AED, 0 0 21px #7C3AED;
+  }
+
+  /* 昵称输入框样式 */
+  .nickname-input::placeholder {
+    color: rgba(226, 232, 240, 0.6) !important;
+  }
+
+  .nickname-input input {
+    color: #E2E8F0 !important;
+    font-weight: 600 !important;
+  }
+
+  .neon-box {
+    box-shadow: 0 0 5px #7C3AED, 0 0 10px rgba(124, 58, 237, 0.5), inset 0 0 5px rgba(124, 58, 237, 0.1);
+  }
+
+  .neon-box-hover:hover {
+    box-shadow: 0 0 10px #7C3AED, 0 0 20px rgba(124, 58, 237, 0.5), 0 0 30px rgba(124, 58, 237, 0.3);
+  }
+
+  .glass-card {
+    @apply bg-white/5 backdrop-blur-md border border-white/10 rounded-xl;
+  }
+
+  .poker-card {
+    @apply w-20 h-28 rounded-lg flex flex-col items-center justify-center font-gaming text-xl
+           shadow-lg transition-all duration-200;
+  }
+
+  .poker-card-red {
+    @apply poker-card bg-white text-poker-red border-2 border-gray-200;
+  }
+
+  .poker-card-black {
+    @apply poker-card bg-white text-poker-black border-2 border-gray-200;
+  }
+
+  .poker-card-back {
+    @apply poker-card bg-gradient-to-br from-primary to-purple-900 text-white/50
+           border-2 border-primary/50;
+  }
+
+  .btn-poker {
+    @apply px-6 py-3 rounded-lg font-gaming text-white cursor-pointer
+           transition-all duration-200 hover:scale-105 active:scale-95;
+  }
+
+  .btn-primary {
+    @apply btn-poker bg-primary hover:bg-purple-600 neon-box neon-box-hover;
+  }
+
+  .btn-cta {
+    @apply btn-poker bg-cta hover:bg-rose-600 shadow-lg shadow-cta/30;
+  }
+
+  .btn-fold {
+    @apply btn-poker bg-gray-600 hover:bg-gray-500;
+  }
+
+  .btn-check {
+    @apply btn-poker bg-blue-600 hover:bg-blue-500;
+  }
+
+  .btn-call {
+    @apply btn-poker bg-green-600 hover:bg-green-500;
+  }
+
+  .btn-raise {
+    @apply btn-poker bg-primary hover:bg-purple-600 neon-box neon-box-hover;
+  }
+
+  .btn-allin {
+    @apply btn-poker bg-cta hover:bg-rose-600 shadow-lg shadow-cta/30 animate-pulse-neon;
+  }
+}

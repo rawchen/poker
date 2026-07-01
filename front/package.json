@@ -1,0 +1,37 @@
+{
+  "name": "poker",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "pnpm install --prefer-offline && vite",
+    "build": "pnpm install --prefer-offline && rm -rf node_modules/.vite-temp && vite build",
+    "build:prod": "pnpm install --prefer-offline && rm -rf node_modules/.vite-temp && cross-env BUILD_MODE=prod vite build",
+    "lint": "pnpm install --prefer-offline && eslint .",
+    "preview": "pnpm install --prefer-offline && vite preview",
+    "install-deps": "pnpm install --prefer-offline",
+    "clean": "rm -rf node_modules .pnpm-store pnpm-lock.yaml && pnpm store prune"
+  },
+  "dependencies": {
+    "@ant-design/icons": "^5.2.6",
+    "@reduxjs/toolkit": "^2.0.1",
+    "antd": "^5.12.0",
+    "axios": "^1.6.2",
+    "dayjs": "^1.11.10",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
+    "react-redux": "^9.0.4",
+    "react-router-dom": "^6.20.0",
+    "redux": "^5.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^18.2.43",
+    "@types/react-dom": "^18.2.17",
+    "@vitejs/plugin-react": "^4.2.1",
+    "autoprefixer": "^10.4.16",
+    "cross-env": "^10.1.0",
+    "postcss": "^8.4.32",
+    "tailwindcss": "^3.4.0",
+    "vite": "^5.0.8"
+  }
+}
