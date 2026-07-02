@@ -22,6 +22,9 @@ const initialState = {
   // 玩家状态
   status: 'WAITING', // WAITING, PLAYING, FOLD, ALL_IN, SIT_OUT
 
+  // 是否已准备
+  ready: false,
+
   // 是否是当前操作玩家
   isCurrentPlayer: false,
 
@@ -134,6 +137,11 @@ const playerSlice = createSlice({
       state.currentRoom = action.payload
     },
 
+    // 设置准备状态
+    setReady: (state, action) => {
+      state.ready = action.payload
+    },
+
     // 设置连接错误
     setConnectionError: (state, action) => {
       state.connectionError = action.payload
@@ -160,6 +168,7 @@ export const {
   setHandRank,
   setWsConnected,
   setCurrentRoom,
+  setReady,
   setConnectionError,
   resetPlayer
 } = playerSlice.actions

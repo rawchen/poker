@@ -64,6 +64,11 @@ public class Player {
     private String sessionId;
 
     /**
+     * 是否已准备
+     */
+    private boolean ready = false;
+
+    /**
      * 玩家状态枚举
      */
     public enum PlayerStatus {
@@ -82,6 +87,7 @@ public class Player {
         this.currentBet = 0;
         this.totalBet = 0;
         this.status = PlayerStatus.WAITING;
+        this.ready = false;
     }
 
     /**

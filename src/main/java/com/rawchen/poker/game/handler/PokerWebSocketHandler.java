@@ -71,6 +71,9 @@ public class PokerWebSocketHandler implements WebSocketHandler {
                 case "PLAYER_ACTION":
                     handlePlayerAction(session, data, response);
                     break;
+                case "PLAYER_READY":
+                    handlePlayerReady(session, data, response);
+                    break;
                 case "READY_NEW_GAME":
                     handleReadyNewGame(session, data, response);
                     break;
@@ -164,6 +167,17 @@ public class PokerWebSocketHandler implements WebSocketHandler {
             return;
         }
 
+        // 自动分配座位（如果玩家还没有座位且有空位）
+        if (player.getSeatPosition() < 0) {
+            int emptySeat = room.getEmptySeat();
+            if (emptySeat >= 0) {
+                player.setSeatPosition(emptySeat);
+                player.setStatus(Player.PlayerStatus.WAITING);
+                room.getSeats()[emptySeat] = player;
+                log.info("玩家 {} 自动分配座位 {}", player.getNickname(), emptySeat);
+            }
+        }
+
         response.put("type", "JOIN_ROOM_SUCCESS");
         Map<String, Object> successPayload = new HashMap<>();
         successPayload.put("room", room);
@@ -208,16 +222,28 @@ public class PokerWebSocketHandler implements WebSocketHandler {
                 smallBlind
         );
 
-        // 创建者自动加入房间
+        // 创建者自动加入房间并分配座位
         room.getPlayers().put(player.getId(), player);
+        if (player.getSeatPosition() < 0) {
+            int emptySeat = room.getEmptySeat();
+            if (emptySeat >= 0) {
+                player.setSeatPosition(emptySeat);
+                player.setStatus(Player.PlayerStatus.WAITING);
+                room.getSeats()[emptySeat] = player;
+                log.info("创建者 {} 自动分配座位 {}", player.getNickname(), emptySeat);
+            }
+        }
 
         response.put("type", "CREATE_ROOM_SUCCESS");
         Map<String, Object> successPayload = new HashMap<>();
         successPayload.put("room", room);
-        successPayload.put("playerId", player.getId());
+        successPayload.put("player", player);
         response.put("payload", successPayload);
 
         log.info("创建房间: {} by {}", room.getName(), player.getNickname());
+
+        // 广播座位更新
+        broadcastSeatsUpdate(room);
 
         // 广播房间列表更新
         broadcastRoomListUpdate();
@@ -248,7 +274,7 @@ public class PokerWebSocketHandler implements WebSocketHandler {
     }
 
     /**
-     * 玩家就座
+     * 玩家就座（支持换座位）
      */
     private void handleSitDown(WebSocketSession session, Map<String, Object> data, Map<String, Object> response) {
         Map<?, ?> payload = (Map<?, ?>) data.get("payload");
@@ -281,7 +307,8 @@ public class PokerWebSocketHandler implements WebSocketHandler {
             return;
         }
 
-        if (room.getSeats()[position] != null) {
+        // 如果座位被其他玩家占用
+        if (room.getSeats()[position] != null && !room.getSeats()[position].getId().equals(player.getId())) {
             response.put("type", "ERROR");
             Map<String, Object> errorPayload = new HashMap<>();
             errorPayload.put("message", "座位已被占用");
@@ -289,6 +316,13 @@ public class PokerWebSocketHandler implements WebSocketHandler {
             return;
         }
 
+        // 如果玩家之前有座位，先清除旧座位
+        int oldPosition = player.getSeatPosition();
+        if (oldPosition >= 0 && oldPosition < room.getSeats().length) {
+            room.getSeats()[oldPosition] = null;
+        }
+
+        // 分配新座位
         player.setSeatPosition(position);
         player.setStatus(Player.PlayerStatus.WAITING);
         room.getSeats()[position] = player;
@@ -300,14 +334,9 @@ public class PokerWebSocketHandler implements WebSocketHandler {
         successPayload.put("playerId", player.getId());
         response.put("payload", successPayload);
 
-        log.info("玩家 {} 就座于房间 {} 座位 {}", player.getNickname(), roomId, position);
+        log.info("玩家 {} 就座于房间 {} 座位 {}（原座位 {}）", player.getNickname(), roomId, position, oldPosition);
 
         broadcastSeatsUpdate(room);
-
-        // 检查是否可以开始游戏
-        if (room.canStartGame() && room.getStatus() == GameStatus.WAITING) {
-            startNewGame(room);
-        }
     }
 
     /**
@@ -325,6 +354,61 @@ public class PokerWebSocketHandler implements WebSocketHandler {
 
         response.put("type", "STAND_UP_SUCCESS");
         broadcastSeatsUpdate(room);
+    }
+
+    /**
+     * 玩家准备
+     */
+    private void handlePlayerReady(WebSocketSession session, Map<String, Object> data, Map<String, Object> response) {
+        String roomId = (String) ((Map<?, ?>) data.get("payload")).get("roomId");
+        Player player = gameService.getPlayerBySession(session.getId());
+        GameRoom room = gameService.getRoom(roomId);
+
+        if (player == null || room == null) {
+            response.put("type", "ERROR");
+            Map<String, Object> errorPayload = new HashMap<>();
+            errorPayload.put("message", "玩家或房间不存在");
+            response.put("payload", errorPayload);
+            return;
+        }
+
+        // 检查玩家是否在座位上
+        if (player.getSeatPosition() < 0) {
+            response.put("type", "ERROR");
+            Map<String, Object> errorPayload = new HashMap<>();
+            errorPayload.put("message", "请先就座");
+            response.put("payload", errorPayload);
+            return;
+        }
+
+        // 如果游戏正在进行，标记准备状态等待下一局
+        if (room.getStatus() == GameStatus.PLAYING) {
+            player.setReady(true);
+            response.put("type", "READY_SUCCESS");
+            Map<String, Object> successPayload = new HashMap<>();
+            successPayload.put("playerId", player.getId());
+            successPayload.put("ready", true);
+            successPayload.put("waitingForNextRound", true);
+            response.put("payload", successPayload);
+            log.info("玩家 {} 准备等待下一局", player.getNickname());
+        } else {
+            // 游戏未开始，直接准备
+            player.setReady(true);
+            response.put("type", "READY_SUCCESS");
+            Map<String, Object> successPayload = new HashMap<>();
+            successPayload.put("playerId", player.getId());
+            successPayload.put("ready", true);
+            response.put("payload", successPayload);
+            log.info("玩家 {} 准备", player.getNickname());
+
+            // 广播座位更新（更新准备状态）
+            broadcastSeatsUpdate(room);
+
+            // 检查是否可以开始游戏
+            if (room.canStartGame() && room.getStatus() == GameStatus.WAITING) {
+                startNewGame(room);
+            }
+        }
     }
 
     /**
@@ -409,6 +493,8 @@ public class PokerWebSocketHandler implements WebSocketHandler {
             if (p != null) p.resetCurrentBet();
         }
         room.setCurrentBet(0);
+        // 重置加注位置，新阶段没有人加注
+        room.setLastRaisePosition(-1);
 
         switch (room.getPhase()) {
             case PRE_FLOP:
@@ -432,6 +518,22 @@ public class PokerWebSocketHandler implements WebSocketHandler {
         broadcastPhaseChange(room);
         broadcastCommunityCards(room);
 
+        // Flop/Turn/River 阶段，庄家是最后行动者
+        // 找到庄家位置（如果庄家已弃牌或不在游戏中，找到最后一个可行动玩家）
+        int lastActionPos = room.getDealerPosition();
+        Player lastPlayer = room.getSeats()[lastActionPos];
+        if (lastPlayer == null || lastPlayer.isFolded() || !lastPlayer.isInGame()) {
+            // 找最后一个可行动玩家
+            for (int i = room.getSeats().length - 1; i >= 0; i--) {
+                Player p = room.getSeats()[i];
+                if (p != null && !p.isFolded() && p.isInGame()) {
+                    lastActionPos = i;
+                    break;
+                }
+            }
+        }
+        room.setLastActionPosition(lastActionPos);
+
         // 设置第一个行动玩家 (Dealer后第一个未弃牌的玩家)
         int firstPlayer = pokerEngine.getNextPlayerPosition(room, room.getDealerPosition());
         room.setCurrentPlayerPosition(firstPlayer);
@@ -454,7 +556,19 @@ public class PokerWebSocketHandler implements WebSocketHandler {
             }
         }
 
+        // 重置参与玩家的准备状态，等待下一局准备
+        for (Player p : room.getSeats()) {
+            if (p != null && p.getStatus() != Player.PlayerStatus.SIT_OUT) {
+                p.setReady(false);
+                p.setStatus(Player.PlayerStatus.WAITING);
+            }
+        }
+
+        // 房间状态设为等待，允许玩家准备下一局
+        room.setStatus(GameStatus.WAITING);
+
         broadcastGameEnd(room);
+        broadcastSeatsUpdate(room);
     }
 
     /**
@@ -471,11 +585,16 @@ public class PokerWebSocketHandler implements WebSocketHandler {
         room.setStatus(GameStatus.PLAYING);
         room.setWinners(new ArrayList<>());
 
-        // 重置玩家状态
+        // 重置玩家状态，只有准备的玩家才参与游戏
         for (Player p : room.getSeats()) {
             if (p != null) {
-                p.resetForNewRound();
-                p.setStatus(Player.PlayerStatus.PLAYING);
+                if (p.isReady()) {
+                    p.resetForNewRound();
+                    p.setStatus(Player.PlayerStatus.PLAYING);
+                } else {
+                    // 未准备的玩家不参与这局游戏
+                    p.setStatus(Player.PlayerStatus.SIT_OUT);
+                }
             }
         }
 
@@ -491,6 +610,8 @@ public class PokerWebSocketHandler implements WebSocketHandler {
         broadcastGameStart(room);
         broadcastSeatsUpdate(room);
         broadcastDealHand(room);
+        broadcastPotUpdate(room);
+        broadcastCurrentPlayer(room, room.getCurrentPlayerPosition());
     }
 
     /**
@@ -508,17 +629,42 @@ public class PokerWebSocketHandler implements WebSocketHandler {
 
         room.setPot(room.getSmallBlind() + room.getBigBlind());
         room.setCurrentBet(room.getBigBlind());
+        // PreFlop阶段，大盲是最后行动者
+        room.setLastActionPosition(bbPos);
+        // 没有人加注，lastRaisePosition设为-1
+        room.setLastRaisePosition(-1);
         room.setCurrentPlayerPosition(pokerEngine.getNextPlayerPosition(room, bbPos));
     }
 
     /**
-     * 准备新游戏
+     * 准备新游戏（游戏结束后点击"再来一局"）
      */
     private void handleReadyNewGame(WebSocketSession session, Map<String, Object> data, Map<String, Object> response) {
         String roomId = (String) ((Map<?, ?>) data.get("payload")).get("roomId");
+        Player player = gameService.getPlayerBySession(session.getId());
         GameRoom room = gameService.getRoom(roomId);
 
-        if (room.canStartGame()) {
+        if (player == null || room == null) {
+            response.put("type", "ERROR");
+            Map<String, Object> errorPayload = new HashMap<>();
+            errorPayload.put("message", "玩家或房间不存在");
+            response.put("payload", errorPayload);
+            return;
+        }
+
+        // 设置玩家准备状态
+        player.setReady(true);
+
+        response.put("type", "READY_SUCCESS");
+        Map<String, Object> successPayload = new HashMap<>();
+        successPayload.put("playerId", player.getId());
+        successPayload.put("ready", true);
+        response.put("payload", successPayload);
+
+        broadcastSeatsUpdate(room);
+
+        // 检查是否可以开始新游戏
+        if (room.canStartGame() && room.getStatus() == GameStatus.WAITING) {
             startNewGame(room);
         }
     }
@@ -638,6 +784,16 @@ public class PokerWebSocketHandler implements WebSocketHandler {
         Map<String, Object> msg = new HashMap<>();
         msg.put("type", "GAME_START");
         msg.put("payload", createMap("dealerPosition", room.getDealerPosition(), "pot", room.getPot()));
+        broadcastToRoom(room.getId(), msg);
+    }
+
+    private void broadcastPotUpdate(GameRoom room) {
+        Map<String, Object> msg = new HashMap<>();
+        msg.put("type", "POT_UPDATE");
+        Map<String, Object> potPayload = new HashMap<>();
+        potPayload.put("main", room.getPot());
+        potPayload.put("side", room.getSidePots());
+        msg.put("payload", potPayload);
         broadcastToRoom(room.getId(), msg);
     }
 

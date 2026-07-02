@@ -67,8 +67,9 @@ const gameSlice = createSlice({
     gameStart: (state, action) => {
       state.status = 'PLAYING'
       state.phase = 'PRE_FLOP'
-      state.pot.main = 0
+      state.pot.main = action.payload?.pot || 0
       state.currentBet = state.bigBlind
+      state.dealerPosition = action.payload?.dealerPosition || 0
       state.communityCards = []
       state.showResult = false
       state.winners = []
@@ -89,7 +90,12 @@ const gameSlice = createSlice({
 
     // 更新底池
     updatePot: (state, action) => {
-      state.pot = action.payload
+      if (action.payload.main !== undefined) {
+        state.pot.main = action.payload.main
+      }
+      if (action.payload.side !== undefined) {
+        state.pot.side = action.payload.side
+      }
     },
 
     // 更新当前玩家

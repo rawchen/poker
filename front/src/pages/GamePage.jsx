@@ -1,6 +1,8 @@
-import { useEffect } from 'react'
+import { useEffect, useMemo } from 'react'
 import { useSelector } from 'react-redux'
 import { useParams } from 'react-router-dom'
+import { Button } from 'antd'
+import { PlayCircleOutlined } from '@ant-design/icons'
 import { PokerTable } from '@/components/game/PokerTable'
 import { PlayerSeat } from '@/components/game/PlayerSeat'
 import { ActionPanel } from '@/components/game/ActionPanel'
@@ -15,7 +17,38 @@ export function GamePage() {
   const player = useSelector(state => state.player)
   const room = useSelector(state => state.room.currentRoom)
 
-  const { sendMessage, sitDown, sendGameAction } = useWebSocket()
+  const { sendMessage, sitDown, sendReady, readyNewGame, sendGameAction } = useWebSocket()
+
+  // 计算可用操作
+  const availableActions = useMemo(() => {
+    const actions = []
+    if (game.status !== 'PLAYING') return actions
+
+    // Fold 始终可用
+    actions.push('FOLD')
+
+    // 计算需要跟注的金额
+    const myCurrentBet = player.currentBet || 0
+    const toCall = game.currentBet - myCurrentBet
+
+    if (toCall === 0) {
+      // 不需要跟注，可以 Check
+      actions.push('CHECK')
+      actions.push('BET')
+    } else {
+      // 需要跟注
+      actions.push('CALL')
+      // 如果筹码足够，可以加注
+      if (player.chips > toCall) {
+        actions.push('RAISE')
+      }
+    }
+
+    // All-in 始终可用
+    actions.push('ALL_IN')
+
+    return actions
+  }, [game.status, game.currentBet, player.currentBet, player.chips])
 
   // 进入游戏页面时，发送玩家信息给后端关联
   useEffect(() => {
@@ -99,16 +132,41 @@ export function GamePage() {
       </div>
 
       {/* 操作面板 */}
-      {player.isCurrentPlayer && game.status === 'PLAYING' && (
+      {player.seatPosition === game.currentPlayerPosition && game.status === 'PLAYING' && (
         <ActionPanel
-          availableActions={player.availableActions}
+          availableActions={availableActions}
           currentBet={game.currentBet}
           myBet={player.currentBet}
           myChips={player.chips}
-          minRaise={game.minRaise}
+          minRaise={game.minRaise || game.bigBlind}
           remainingTime={game.remainingTime}
           onAction={sendAction}
         />
+      )}
+
+      {/* 准备按钮 - 玩家就座后且游戏未开始时显示 */}
+      {player.seatPosition >= 0 && game.status === 'WAITING' && !player.ready && (
+        <div className="fixed bottom-8 left-1/2 -translate-x-1/2 z-40">
+          <Button
+            type="primary"
+            size="large"
+            icon={<PlayCircleOutlined />}
+            onClick={() => sendReady(roomId)}
+            className="btn-cta text-lg px-8 py-6 h-auto"
+          >
+            Ready to Play
+          </Button>
+        </div>
+      )}
+
+      {/* 显示等待其他玩家准备 */}
+      {player.seatPosition >= 0 && game.status === 'WAITING' && player.ready && (
+        <div className="fixed bottom-8 left-1/2 -translate-x-1/2 z-40">
+          <div className="glass-card px-6 py-4 text-center">
+            <span className="text-green-400 font-gaming">READY</span>
+            <span className="text-text/70 ml-2">Waiting for other players...</span>
+          </div>
+        </div>
       )}
 
       {/* 游戏结束结果显示 */}
@@ -132,7 +190,7 @@ export function GamePage() {
               ))}
             </div>
             <button
-              onClick={() => sendMessage({ type: 'READY_NEW_GAME', payload: { roomId } })}
+              onClick={() => readyNewGame(roomId)}
               className="btn-primary mt-6"
             >
               Play Again

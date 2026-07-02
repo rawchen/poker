@@ -1,5 +1,5 @@
 import { store } from '@/store'
-import { setWsConnected, setConnectionError, setPlayerInfo, setCurrentRoom as setPlayerCurrentRoom, dealHandCards, clearHandCards, setSeat } from '@/store/slices/playerSlice'
+import { setWsConnected, setConnectionError, setPlayerInfo, setCurrentRoom as setPlayerCurrentRoom, dealHandCards, clearHandCards, setSeat, setReady } from '@/store/slices/playerSlice'
 import { setRooms, addRoom, setCurrentRoom, setLoading, setError } from '@/store/slices/roomSlice'
 import { gameStart, updateSeats, dealCommunityCards, updatePot, setCurrentPlayer, recordAction, gameEnd, resetGame, nextPhase } from '@/store/slices/gameSlice'
 
@@ -9,11 +9,13 @@ class WebSocketClient {
     this.connected = false
     this.reconnectTimeout = null
     this.messageQueue = []
+    this.connecting = false  // 新增：标记是否正在连接中
   }
 
   connect() {
-    if (this.ws?.readyState === WebSocket.OPEN) {
-      console.log('WebSocket已连接，跳过')
+    // 如果已连接或正在连接中，跳过
+    if (this.ws?.readyState === WebSocket.OPEN || this.connecting) {
+      console.log('WebSocket已连接或正在连接中，跳过')
       return
     }
 
@@ -21,10 +23,12 @@ class WebSocketClient {
     console.log('正在连接WebSocket:', wsUrl)
 
     try {
+      this.connecting = true
       this.ws = new WebSocket(wsUrl)
 
       this.ws.onopen = () => {
         this.connected = true
+        this.connecting = false
         store.dispatch(setWsConnected(true))
         store.dispatch(setConnectionError(null))
         console.log('WebSocket已连接')
@@ -41,6 +45,7 @@ class WebSocketClient {
 
       this.ws.onclose = (event) => {
         this.connected = false
+        this.connecting = false
         store.dispatch(setWsConnected(false))
         console.log('WebSocket已断开:', event.code, event.reason)
 
@@ -54,6 +59,7 @@ class WebSocketClient {
       }
 
       this.ws.onerror = (error) => {
+        this.connecting = false
         store.dispatch(setConnectionError('连接错误'))
         console.error('WebSocket错误:', error)
       }
@@ -62,6 +68,7 @@ class WebSocketClient {
         this.handleMessage(event)
       }
     } catch (e) {
+      this.connecting = false
       console.error('创建WebSocket失败:', e)
       store.dispatch(setConnectionError('无法连接服务器'))
     }
@@ -87,10 +94,17 @@ class WebSocketClient {
 
         case 'CREATE_ROOM_SUCCESS':
           const newRoom = data.payload?.room
+          const creatorPlayer = data.payload?.player
           if (newRoom) {
             store.dispatch(addRoom(newRoom))
             store.dispatch(setCurrentRoom(newRoom))
             store.dispatch(setPlayerCurrentRoom(newRoom.id))
+          }
+          if (creatorPlayer) {
+            store.dispatch(setPlayerInfo(creatorPlayer))
+            if (creatorPlayer.seatPosition !== undefined && creatorPlayer.seatPosition >= 0) {
+              store.dispatch(setSeat({ position: creatorPlayer.seatPosition }))
+            }
           }
           store.dispatch(setLoading(false))
           break
@@ -104,6 +118,10 @@ class WebSocketClient {
           }
           if (playerData) {
             store.dispatch(setPlayerInfo(playerData))
+            // 更新座位信息
+            if (playerData.seatPosition !== undefined && playerData.seatPosition >= 0) {
+              store.dispatch(setSeat({ position: playerData.seatPosition }))
+            }
           }
           store.dispatch(setLoading(false))
           break
@@ -123,6 +141,10 @@ class WebSocketClient {
 
         case 'SIT_DOWN_SUCCESS':
           store.dispatch(setSeat({ position: data.payload.position }))
+          break
+
+        case 'READY_SUCCESS':
+          store.dispatch(setReady(true))
           break
 
         case 'DEAL_HAND':
@@ -178,22 +200,29 @@ class WebSocketClient {
     if (this.ws?.readyState === WebSocket.OPEN) {
       console.log('发送消息:', message)
       this.ws.send(JSON.stringify(message))
-    } else {
+    } else if (!this.connecting) {
+      // 仅在未连接且未正在连接时才发起连接
       console.warn('WebSocket未连接，消息加入队列:', message)
       this.messageQueue.push(message)
       this.connect()
+    } else {
+      // 正在连接中，消息加入队列
+      this.messageQueue.push(message)
     }
   }
 
   disconnect() {
     if (this.reconnectTimeout) {
       clearTimeout(this.reconnectTimeout)
+      this.reconnectTimeout = null
     }
     if (this.ws) {
+      this.ws.onclose = null  // 移除onclose监听，防止触发重连
       this.ws.close()
       this.ws = null
     }
     this.connected = false
+    this.connecting = false
   }
 
   isConnected() {
@@ -217,6 +246,8 @@ export function useWebSocket() {
   const leaveRoom = (roomId) => wsClient.send({ type: 'LEAVE_ROOM', payload: { roomId } })
   const sitDown = (roomId, position) => wsClient.send({ type: 'SIT_DOWN', payload: { roomId, position } })
   const standUp = (roomId) => wsClient.send({ type: 'STAND_UP', payload: { roomId } })
+  const sendReady = (roomId) => wsClient.send({ type: 'PLAYER_READY', payload: { roomId } })
+  const readyNewGame = (roomId) => wsClient.send({ type: 'READY_NEW_GAME', payload: { roomId } })
   const sendGameAction = (roomId, action, amount = 0) => wsClient.send({ type: 'PLAYER_ACTION', payload: { roomId, action, amount } })
 
   return {
@@ -228,6 +259,8 @@ export function useWebSocket() {
     leaveRoom,
     sitDown,
     standUp,
+    sendReady,
+    readyNewGame,
     sendGameAction,
     connected: wsClient.isConnected()
   }

@@ -37,7 +37,9 @@ export function PlayerSeat({
     )
   }
 
-  const { nickname, chips, status, currentBet, cards, handRank } = seat
+  const { nickname, chips, status, currentBet, handCards, handRank, ready } = seat
+  const cards = handCards  // 兼容后端字段名
+  const isReady = ready && status !== 'PLAYING'
   const isFolded = status === 'FOLD'
   const isAllIn = status === 'ALL_IN'
   const showCards = isMe || status === 'SHOWING'
@@ -84,6 +86,9 @@ export function PlayerSeat({
         )}
         {isAllIn && (
           <span className="text-xs text-cta animate-pulse">ALL-IN</span>
+        )}
+        {isReady && (
+          <span className="text-xs text-green-400">READY</span>
         )}
       </div>
 

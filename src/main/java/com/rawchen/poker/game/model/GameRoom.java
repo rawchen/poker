@@ -106,6 +106,11 @@ public class GameRoom {
     private int lastRaisePosition;
 
     /**
+     * 本轮最后行动位置（PreFlop是大盲，其他阶段是庄家）
+     */
+    private int lastActionPosition;
+
+    /**
      * 牌堆
      */
     private List<Card> deck = new ArrayList<>();
@@ -135,7 +140,33 @@ public class GameRoom {
      * 是否可以开始游戏
      */
     public boolean canStartGame() {
-        return getPlayerCount() >= 2;
+        return getReadyPlayerCount() >= 2;
+    }
+
+    /**
+     * 获取已准备玩家数量
+     */
+    public int getReadyPlayerCount() {
+        int count = 0;
+        for (Player p : seats) {
+            if (p != null && p.isReady()) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /**
+     * 获取就座玩家数量（用于显示）
+     */
+    public int getSeatedPlayerCount() {
+        int count = 0;
+        for (Player p : seats) {
+            if (p != null) {
+                count++;
+            }
+        }
+        return count;
     }
 
     /**
