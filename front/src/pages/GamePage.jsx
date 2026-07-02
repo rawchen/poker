@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react'
-import { useSelector } from 'react-redux'
+import { useSelector, useDispatch } from 'react-redux'
 import { useParams } from 'react-router-dom'
 import { Button } from 'antd'
 import { PlayCircleOutlined } from '@ant-design/icons'
@@ -10,14 +10,22 @@ import { CommunityCards } from '@/components/game/CommunityCards'
 import { PotDisplay } from '@/components/game/PotDisplay'
 import { GameControls } from '@/components/game/GameControls'
 import { useWebSocket } from '@/utils/useWebSocket'
+import { hideResult } from '@/store/slices/gameSlice'
 
 export function GamePage() {
   const { roomId } = useParams()
+  const dispatch = useDispatch()
   const game = useSelector(state => state.game)
   const player = useSelector(state => state.player)
   const room = useSelector(state => state.room.currentRoom)
 
   const { sendMessage, sitDown, sendReady, readyNewGame, sendGameAction } = useWebSocket()
+
+  // 处理 "Play Again" 点击
+  const handlePlayAgain = () => {
+    dispatch(hideResult())
+    readyNewGame(roomId)
+  }
 
   // 计算可用操作
   const availableActions = useMemo(() => {
@@ -32,9 +40,9 @@ export function GamePage() {
     const toCall = game.currentBet - myCurrentBet
 
     if (toCall === 0) {
-      // 不需要跟注，可以 Check
+      // 不需要跟注，可以 Check 和 Bet（使用 RAISE 表示下注操作）
       actions.push('CHECK')
-      actions.push('BET')
+      actions.push('RAISE')  // BET 和 RAISE 在后端都可以使用
     } else {
       // 需要跟注
       actions.push('CALL')
@@ -144,58 +152,52 @@ export function GamePage() {
         />
       )}
 
-      {/* 准备按钮 - 玩家就座后且游戏未开始时显示 */}
-      {player.seatPosition >= 0 && game.status === 'WAITING' && !player.ready && (
-        <div className="fixed bottom-8 left-1/2 -translate-x-1/2 z-40">
-          <Button
-            type="primary"
-            size="large"
-            icon={<PlayCircleOutlined />}
-            onClick={() => sendReady(roomId)}
-            className="btn-cta text-lg px-8 py-6 h-auto"
-          >
-            Ready to Play
-          </Button>
-        </div>
-      )}
-
-      {/* 显示等待其他玩家准备 */}
-      {player.seatPosition >= 0 && game.status === 'WAITING' && player.ready && (
-        <div className="fixed bottom-8 left-1/2 -translate-x-1/2 z-40">
-          <div className="glass-card px-6 py-4 text-center">
-            <span className="text-green-400 font-gaming">READY</span>
-            <span className="text-text/70 ml-2">Waiting for other players...</span>
-          </div>
-        </div>
-      )}
-
       {/* 游戏结束结果显示 */}
-      {game.showResult && (
+      {game.showResult && game.winners && (
         <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50">
           <div className="glass-card neon-box p-8 text-center max-w-lg">
             <h2 className="text-3xl font-gaming neon-text mb-4">GAME OVER</h2>
             <div className="space-y-4">
-              {game.winners.map((winner, index) => (
+              {(game.winners || []).map((winner, index) => (
                 <div key={index} className="glass-card p-4">
                   <span className="font-gaming text-xl text-poker-gold">
-                    {winner.nickname}
+                    {winner?.nickname || 'Unknown'}
                   </span>
                   <span className="text-text/70 ml-2">
-                    wins {winner.amount?.toLocaleString() || 0} chips
+                    wins {(winner?.amount || 0).toLocaleString()} chips
                   </span>
-                  {winner.handRank && (
-                    <div className="text-secondary mt-1">{winner.handRank}</div>
-                  )}
                 </div>
               ))}
             </div>
             <button
-              onClick={() => readyNewGame(roomId)}
+              onClick={handlePlayAgain}
               className="btn-primary mt-6"
             >
               Play Again
             </button>
           </div>
+        </div>
+      )}
+
+      {/* 如果游戏出错或状态异常，显示等待状态 */}
+      {player.seatPosition >= 0 && game.status === 'WAITING' && !game.showResult && (
+        <div className="fixed bottom-8 left-1/2 -translate-x-1/2 z-40">
+          {!player.ready ? (
+            <Button
+              type="primary"
+              size="large"
+              icon={<PlayCircleOutlined />}
+              onClick={() => sendReady(roomId)}
+              className="btn-cta text-lg px-8 py-6 h-auto"
+            >
+              Ready to Play
+            </Button>
+          ) : (
+            <div className="glass-card px-6 py-4 text-center">
+              <span className="text-green-400 font-gaming">READY</span>
+              <span className="text-text/70 ml-2">Waiting for other players...</span>
+            </div>
+          )}
         </div>
       )}
     </div>

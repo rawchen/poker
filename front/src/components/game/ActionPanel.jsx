@@ -1,6 +1,5 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect, useRef } from 'react'
 import { Slider, Button, InputNumber } from 'antd'
-import { useTimer } from '@/utils/useTimer'
 
 export function ActionPanel({
   availableActions,
@@ -12,6 +11,36 @@ export function ActionPanel({
   onAction
 }) {
   const [raiseAmount, setRaiseAmount] = useState(minRaise)
+  const [timeLeft, setTimeLeft] = useState(remainingTime || 30)
+  const timerRef = useRef(null)
+
+  // 本地倒计时
+  useEffect(() => {
+    setTimeLeft(remainingTime || 30)
+  }, [remainingTime])
+
+  useEffect(() => {
+    if (timerRef.current) {
+      clearInterval(timerRef.current)
+    }
+    timerRef.current = setInterval(() => {
+      setTimeLeft(prev => {
+        if (prev <= 1) {
+          clearInterval(timerRef.current)
+          // 时间到，自动 Fold
+          onAction('FOLD')
+          return 0
+        }
+        return prev - 1
+      })
+    }, 1000)
+
+    return () => {
+      if (timerRef.current) {
+        clearInterval(timerRef.current)
+      }
+    }
+  }, [onAction])
 
   // 计算可用操作
   const canFold = availableActions.includes('FOLD')
@@ -23,10 +52,19 @@ export function ActionPanel({
   // 计算下注范围
   const callAmount = useMemo(() => currentBet - myBet, [currentBet, myBet])
   const maxRaise = useMemo(() => myChips, [myChips])
-  const minRaiseAmount = useMemo(() => Math.max(minRaise, currentBet * 2), [minRaise, currentBet])
+  // 最小加注额：至少是大盲注(20)，或当前下注的2倍
+  const minRaiseAmount = useMemo(() => {
+    const minBet = 20 // 大盲注
+    return Math.max(minBet, minRaise || 0, currentBet * 2)
+  }, [minRaise, currentBet])
+
+  // 当 minRaiseAmount 变化时更新 raiseAmount
+  useEffect(() => {
+    setRaiseAmount(minRaiseAmount)
+  }, [minRaiseAmount])
 
   // 计时器进度
-  const timeProgress = remainingTime / 30 * 100
+  const timeProgress = (timeLeft / 30) * 100
 
   return (
     <div className="glass-card neon-box p-4 fixed bottom-8 left-1/2 -translate-x-1/2 z-40 w-full max-w-2xl mx-4">
@@ -38,7 +76,7 @@ export function ActionPanel({
             style={{ width: `${timeProgress}%` }}
           />
         </div>
-        <span className="text-xs text-text/50 mt-1">{remainingTime}s</span>
+        <span className="text-xs text-text/50 mt-1">{timeLeft}s</span>
       </div>
 
       {/* 下注滑块 */}

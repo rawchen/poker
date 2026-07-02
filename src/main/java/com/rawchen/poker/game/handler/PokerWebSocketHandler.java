@@ -435,8 +435,10 @@ public class PokerWebSocketHandler implements WebSocketHandler {
         // 执行操作
         executePlayerAction(room, player, action, amount);
 
-        // 广播操作
+        // 广播操作和状态更新
         broadcastPlayerAction(room, player, action, amount);
+        broadcastSeatsUpdate(room);
+        broadcastPotUpdate(room);
 
         // 检查回合是否结束
         if (pokerEngine.isRoundComplete(room)) {
@@ -519,15 +521,16 @@ public class PokerWebSocketHandler implements WebSocketHandler {
         broadcastCommunityCards(room);
 
         // Flop/Turn/River 阶段，庄家是最后行动者
-        // 找到庄家位置（如果庄家已弃牌或不在游戏中，找到最后一个可行动玩家）
+        // 找到庄家位置（如果庄家已弃牌或不在游戏中，找庄家前面最后一个可行动玩家）
         int lastActionPos = room.getDealerPosition();
         Player lastPlayer = room.getSeats()[lastActionPos];
         if (lastPlayer == null || lastPlayer.isFolded() || !lastPlayer.isInGame()) {
-            // 找最后一个可行动玩家
-            for (int i = room.getSeats().length - 1; i >= 0; i--) {
-                Player p = room.getSeats()[i];
+            // 逆时针找最后一个可行动玩家（从庄家位置向前找）
+            for (int i = 1; i <= room.getSeats().length; i++) {
+                int pos = (room.getDealerPosition() - i + room.getSeats().length) % room.getSeats().length;
+                Player p = room.getSeats()[pos];
                 if (p != null && !p.isFolded() && p.isInGame()) {
-                    lastActionPos = i;
+                    lastActionPos = pos;
                     break;
                 }
             }
@@ -544,31 +547,46 @@ public class PokerWebSocketHandler implements WebSocketHandler {
      * 比牌结算
      */
     private void showDown(GameRoom room) {
-        List<GameRoom.Winner> winners = pokerEngine.determineWinners(room);
-        room.setWinners(winners);
-        room.setStatus(GameStatus.SHOWDOWN);
+        log.info("开始比牌结算，房间: {}", room.getId());
 
-        // 发送筹码给赢家
-        for (GameRoom.Winner winner : winners) {
-            Player player = room.getPlayers().get(winner.getPlayerId());
-            if (player != null) {
-                player.setChips(player.getChips() + winner.getAmount());
+        try {
+            List<GameRoom.Winner> winners = pokerEngine.determineWinners(room);
+            log.info("获胜者数量: {}, winners: {}", winners.size(), winners);
+
+            room.setWinners(winners);
+            room.setStatus(GameStatus.SHOWDOWN);
+
+            // 发送筹码给赢家
+            for (GameRoom.Winner winner : winners) {
+                Player player = room.getPlayers().get(winner.getPlayerId());
+                if (player != null) {
+                    player.setChips(player.getChips() + winner.getAmount());
+                    log.info("玩家 {} 获得 {} 筹码", winner.getNickname(), winner.getAmount());
+                }
             }
-        }
 
-        // 重置参与玩家的准备状态，等待下一局准备
-        for (Player p : room.getSeats()) {
-            if (p != null && p.getStatus() != Player.PlayerStatus.SIT_OUT) {
-                p.setReady(false);
-                p.setStatus(Player.PlayerStatus.WAITING);
+            // 广播游戏结束结果
+            log.info("广播游戏结束结果");
+            broadcastGameEnd(room);
+
+            // 重置参与玩家的准备状态，等待下一局准备
+            for (Player p : room.getSeats()) {
+                if (p != null && p.getStatus() != Player.PlayerStatus.SIT_OUT) {
+                    p.setReady(false);
+                    p.setStatus(Player.PlayerStatus.WAITING);
+                }
             }
+
+            // 房间状态设为等待，允许玩家准备下一局
+            room.setStatus(GameStatus.WAITING);
+
+            // 广播座位更新和游戏状态
+            broadcastSeatsUpdate(room);
+            broadcastGameState(room);
+            log.info("比牌结算完成");
+        } catch (Exception e) {
+            log.error("比牌结算异常: {}", e.getMessage(), e);
         }
-
-        // 房间状态设为等待，允许玩家准备下一局
-        room.setStatus(GameStatus.WAITING);
-
-        broadcastGameEnd(room);
-        broadcastSeatsUpdate(room);
     }
 
     /**
@@ -793,6 +811,8 @@ public class PokerWebSocketHandler implements WebSocketHandler {
         Map<String, Object> potPayload = new HashMap<>();
         potPayload.put("main", room.getPot());
         potPayload.put("side", room.getSidePots());
+        potPayload.put("currentBet", room.getCurrentBet());
+        potPayload.put("minRaise", room.getBigBlind()); // 最小加注至少是大盲注
         msg.put("payload", potPayload);
         broadcastToRoom(room.getId(), msg);
     }
@@ -816,6 +836,18 @@ public class PokerWebSocketHandler implements WebSocketHandler {
         Map<String, Object> msg = new HashMap<>();
         msg.put("type", "GAME_END");
         msg.put("payload", createMap("winners", room.getWinners(), "pot", room.getPot()));
+        broadcastToRoom(room.getId(), msg);
+    }
+
+    private void broadcastGameState(GameRoom room) {
+        Map<String, Object> msg = new HashMap<>();
+        msg.put("type", "GAME_STATE");
+        Map<String, Object> statePayload = new HashMap<>();
+        statePayload.put("status", room.getStatus().name());
+        statePayload.put("phase", room.getPhase() != null ? room.getPhase().name() : null);
+        statePayload.put("currentBet", room.getCurrentBet());
+        statePayload.put("pot", room.getPot());
+        msg.put("payload", statePayload);
         broadcastToRoom(room.getId(), msg);
     }
 }

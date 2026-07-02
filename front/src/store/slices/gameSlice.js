@@ -96,6 +96,12 @@ const gameSlice = createSlice({
       if (action.payload.side !== undefined) {
         state.pot.side = action.payload.side
       }
+      if (action.payload.currentBet !== undefined) {
+        state.currentBet = action.payload.currentBet
+      }
+      if (action.payload.minRaise !== undefined) {
+        state.minRaise = action.payload.minRaise
+      }
     },
 
     // 更新当前玩家
@@ -158,6 +164,16 @@ const gameSlice = createSlice({
     // 设置Dealer位置
     setDealerPosition: (state, action) => {
       state.dealerPosition = action.payload
+    },
+
+    // 设置游戏状态
+    setStatus: (state, action) => {
+      state.status = action.payload
+    },
+
+    // 关闭结果显示（用于点击 Play Again 后）
+    hideResult: (state) => {
+      state.showResult = false
     }
   }
 })
@@ -177,7 +193,8 @@ export const {
   setError,
   clearError,
   updateBlinds,
-  setDealerPosition
+  setDealerPosition,
+  hideResult
 } = gameSlice.actions
 
 export default gameSlice.reducer

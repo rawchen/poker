@@ -321,8 +321,9 @@ public class PokerEngine {
      * 检查当前回合是否结束
      * 回合结束的条件：
      * 1. 只剩一个未弃牌的玩家
-     * 2. 所有活跃玩家都已行动完毕（轮回到了最后行动位置）且下注相等
-     * 3. 所有活跃玩家都已全押（只剩一个可行动玩家）
+     * 2. 所有活跃玩家都已行动完毕且下注相等
+     *    - 如果有人加注：当前玩家是加注者（所有人都已响应加注）
+     *    - 如果没人加注：当前玩家是最后行动者（所有人都已行动）
      */
     public boolean isRoundComplete(GameRoom room) {
         Player[] seats = room.getSeats();
@@ -343,37 +344,25 @@ public class PokerEngine {
         // 所有活跃玩家都已全押
         if (activeCount == allInCount + 1) return true;
 
-        // 检查是否所有玩家都已行动且下注相等
-        // 使用 lastRaisePosition 来判断是否所有人都已行动完毕
-        int lastRaisePos = room.getLastRaisePosition();
-        int currentPlayerPos = room.getCurrentPlayerPosition();
-
-        // 如果没有人加注，检查是否轮回到了最后行动位置
-        if (lastRaisePos < 0) {
-            // PreFlop阶段，lastActionPosition是大盲位置
-            // 其他阶段，lastActionPosition是庄家位置
-            int lastActionPos = room.getLastActionPosition();
-            // 如果当前玩家就是最后行动位置，且所有人的下注相等，则回合结束
-            if (currentPlayerPos == lastActionPos) {
-                for (Player player : seats) {
-                    if (player == null || player.isFolded() || player.isAllIn()) continue;
-                    if (player.getCurrentBet() != room.getCurrentBet()) {
-                        return false;
-                    }
-                }
-                return true;
-            }
-            return false;
-        }
-
-        // 有人加注，检查是否所有人都已跟注或弃牌
+        // 检查所有活跃玩家的下注是否相等
         for (Player player : seats) {
             if (player == null || player.isFolded() || player.isAllIn()) continue;
             if (player.getCurrentBet() != room.getCurrentBet()) {
                 return false;
             }
         }
-        // 还需要检查是否已经轮回到了加注者
-        return currentPlayerPos == lastRaisePos;
+
+        // 所有下注相等后，检查当前玩家是否是"回合终结者"
+        int lastRaisePos = room.getLastRaisePosition();
+        int lastActionPos = room.getLastActionPosition();
+        int currentPlayerPos = room.getCurrentPlayerPosition();
+
+        // 如果有人加注：回合结束当当前玩家是加注者（表示所有人已响应并轮回到加注者）
+        if (lastRaisePos >= 0) {
+            return currentPlayerPos == lastRaisePos;
+        }
+
+        // 如果没人加注：回合结束当当前玩家是最后行动者（表示所有人已行动完毕）
+        return currentPlayerPos == lastActionPos;
     }
 }

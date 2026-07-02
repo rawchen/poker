@@ -176,6 +176,14 @@ class WebSocketClient {
         case 'GAME_END':
           store.dispatch(gameEnd(data.payload))
           store.dispatch(clearHandCards())
+          // 重置玩家准备状态
+          store.dispatch(setReady(false))
+          break
+
+        case 'GAME_STATE':
+          if (data.payload.status) {
+            store.dispatch({ type: 'game/setStatus', payload: data.payload.status })
+          }
           break
 
         case 'NEW_GAME':
